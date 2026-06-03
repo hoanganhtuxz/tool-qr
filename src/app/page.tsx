@@ -1,31 +1,43 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import QrScanner from '@/components/QrScanner';
-import { Camera, CheckCircle2, Loader2, QrCode } from 'lucide-react';
+import { Camera, CheckCircle2, Loader2, QrCode, AlertCircle } from 'lucide-react';
+
+interface ScanResult {
+  code: string;
+  status: 'submitting' | 'success' | 'error';
+  message?: string;
+  timestamp: number;
+}
 
 export default function Home() {
-  const [scannedCode, setScannedCode] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitStatus, setSubmitStatus] = useState<'idle' | 'success' | 'error'>('idle');
-  const [errorMessage, setErrorMessage] = useState('');
+  const [recentScan, setRecentScan] = useState<ScanResult | null>(null);
+  const isSubmittingRef = useRef(false);
+  const lastScanCodeRef = useRef<string | null>(null);
+  const lastScanTimeRef = useRef<number>(0);
 
   const handleScanSuccess = (decodedText: string) => {
-    // Only set if it's different and not currently submitting
-    if (decodedText !== scannedCode && !isSubmitting) {
-      setScannedCode(decodedText);
-      setSubmitStatus('idle');
-      // Automatically submit when scanned
-      handleSubmit(decodedText);
+    const now = Date.now();
+    
+    // Prevent duplicate scans within 3 seconds, or any scan while submitting
+    if (isSubmittingRef.current) return;
+    
+    if (decodedText === lastScanCodeRef.current && (now - lastScanTimeRef.current < 3000)) {
+      return; // Ignore duplicate scan within 3 seconds
     }
+
+    lastScanCodeRef.current = decodedText;
+    lastScanTimeRef.current = now;
+    
+    handleSubmit(decodedText);
   };
 
   const handleSubmit = async (code: string) => {
     if (!code) return;
 
-    setIsSubmitting(true);
-    setSubmitStatus('idle');
-    setErrorMessage('');
+    isSubmittingRef.current = true;
+    setRecentScan({ code, status: 'submitting', timestamp: Date.now() });
 
     try {
       const response = await fetch('/api/sheet', {
@@ -39,24 +51,16 @@ export default function Home() {
       const data = await response.json();
 
       if (response.ok) {
-        setSubmitStatus('success');
+        setRecentScan({ code, status: 'success', timestamp: Date.now(), message: 'Đã thêm thành công vào Google Sheet' });
       } else {
-        setSubmitStatus('error');
-        setErrorMessage(data.message || 'Lỗi khi ghi dữ liệu vào Google Sheet');
+        setRecentScan({ code, status: 'error', timestamp: Date.now(), message: data.message || 'Lỗi khi ghi dữ liệu' });
       }
     } catch (error) {
-      setSubmitStatus('error');
-      setErrorMessage('Lỗi kết nối mạng hoặc server');
+      setRecentScan({ code, status: 'error', timestamp: Date.now(), message: 'Lỗi kết nối mạng hoặc server' });
       console.error(error);
     } finally {
-      setIsSubmitting(false);
+      isSubmittingRef.current = false;
     }
-  };
-
-  const handleRescan = () => {
-    setScannedCode(null);
-    setSubmitStatus('idle');
-    setErrorMessage('');
   };
 
   return (
@@ -68,69 +72,53 @@ export default function Home() {
             Quét Mã Thiết Bị
           </h2>
           <p className="mt-2 text-sm text-gray-600">
-            Hướng camera vào mã QR để lấy Mã hàng thiết bị.
+            Đưa camera vào mã QR để tự động quét và thêm vào file Sheet.
           </p>
         </div>
 
         <div className="bg-white py-8 px-4 shadow sm:rounded-lg sm:px-10">
-          {!scannedCode ? (
-            <div className="space-y-6">
-              <div className="flex items-center justify-center space-x-2 mb-4">
-                <Camera className="h-5 w-5 text-gray-400" />
-                <span className="text-sm font-medium text-gray-500">Camera đang bật</span>
-              </div>
-              <QrScanner
-                onScanSuccess={handleScanSuccess}
-              />
+          <div className="space-y-6">
+            <div className="flex items-center justify-center space-x-2 mb-4">
+              <Camera className="h-5 w-5 text-gray-400" />
+              <span className="text-sm font-medium text-gray-500">Camera đang hoạt động</span>
             </div>
-          ) : (
-            <div className="space-y-6">
-              <div className="rounded-md bg-blue-50 p-4">
+            
+            <QrScanner onScanSuccess={handleScanSuccess} />
+
+            {/* Status notification */}
+            {recentScan && (
+              <div className={`mt-6 rounded-md p-4 transition-all duration-300 ${
+                recentScan.status === 'submitting' ? 'bg-blue-50 border border-blue-200' :
+                recentScan.status === 'success' ? 'bg-green-50 border border-green-200' : 'bg-red-50 border border-red-200'
+              }`}>
                 <div className="flex">
                   <div className="flex-shrink-0">
-                    <CheckCircle2 className="h-5 w-5 text-blue-400" aria-hidden="true" />
+                    {recentScan.status === 'submitting' && <Loader2 className="h-5 w-5 text-blue-400 animate-spin" />}
+                    {recentScan.status === 'success' && <CheckCircle2 className="h-5 w-5 text-green-500" />}
+                    {recentScan.status === 'error' && <AlertCircle className="h-5 w-5 text-red-500" />}
                   </div>
-                  <div className="ml-3">
-                    <h3 className="text-sm font-medium text-blue-800">Đã quét thành công</h3>
-                    <div className="mt-2 text-sm text-blue-700">
-                      <p className="font-mono text-lg font-bold">Mã: {scannedCode}</p>
+                  <div className="ml-3 w-full">
+                    <h3 className={`text-sm font-bold ${
+                      recentScan.status === 'submitting' ? 'text-blue-800' :
+                      recentScan.status === 'success' ? 'text-green-800' : 'text-red-800'
+                    }`}>
+                      Mã: {recentScan.code}
+                    </h3>
+                    <div className={`mt-2 text-sm ${
+                      recentScan.status === 'submitting' ? 'text-blue-700' :
+                      recentScan.status === 'success' ? 'text-green-700' : 'text-red-700'
+                    }`}>
+                      <p>
+                        {recentScan.status === 'submitting' && 'Đang đẩy dữ liệu lên Google Sheet...'}
+                        {recentScan.status === 'success' && (recentScan.message || 'Thêm thành công!')}
+                        {recentScan.status === 'error' && (recentScan.message || 'Có lỗi xảy ra')}
+                      </p>
                     </div>
                   </div>
                 </div>
               </div>
-
-              {isSubmitting && (
-                <div className="flex items-center justify-center text-gray-500 space-x-2">
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                  <span>Đang gửi dữ liệu lên Google Sheet...</span>
-                </div>
-              )}
-
-              {submitStatus === 'success' && (
-                <div className="rounded-md bg-green-50 p-4">
-                  <p className="text-sm font-medium text-green-800">
-                    Đã ghi thành công vào Google Sheet!
-                  </p>
-                </div>
-              )}
-
-              {submitStatus === 'error' && (
-                <div className="rounded-md bg-red-50 p-4">
-                  <p className="text-sm font-medium text-red-800">
-                    {errorMessage}
-                  </p>
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={handleRescan}
-                className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500"
-              >
-                Quét mã khác
-              </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
     </main>
