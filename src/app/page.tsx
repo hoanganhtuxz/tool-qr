@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useCallback } from 'react';
 import QrScanner from '@/components/QrScanner';
 import { Camera, CheckCircle2, Loader2, QrCode, AlertCircle } from 'lucide-react';
 
@@ -17,23 +17,7 @@ export default function Home() {
   const lastScanCodeRef = useRef<string | null>(null);
   const lastScanTimeRef = useRef<number>(0);
 
-  const handleScanSuccess = (decodedText: string) => {
-    const now = Date.now();
-    
-    // Prevent duplicate scans within 3 seconds, or any scan while submitting
-    if (isSubmittingRef.current) return;
-    
-    if (decodedText === lastScanCodeRef.current && (now - lastScanTimeRef.current < 3000)) {
-      return; // Ignore duplicate scan within 3 seconds
-    }
-
-    lastScanCodeRef.current = decodedText;
-    lastScanTimeRef.current = now;
-    
-    handleSubmit(decodedText);
-  };
-
-  const handleSubmit = async (code: string) => {
+  const handleSubmit = useCallback(async (code: string) => {
     if (!code) return;
 
     isSubmittingRef.current = true;
@@ -61,7 +45,23 @@ export default function Home() {
     } finally {
       isSubmittingRef.current = false;
     }
-  };
+  }, []);
+
+  const handleScanSuccess = useCallback((decodedText: string) => {
+    const now = Date.now();
+    
+    // Prevent duplicate scans within 3 seconds, or any scan while submitting
+    if (isSubmittingRef.current) return;
+    
+    if (decodedText === lastScanCodeRef.current && (now - lastScanTimeRef.current < 3000)) {
+      return; // Ignore duplicate scan within 3 seconds
+    }
+
+    lastScanCodeRef.current = decodedText;
+    lastScanTimeRef.current = now;
+    
+    handleSubmit(decodedText);
+  }, [handleSubmit]);
 
   return (
     <main className="min-h-screen bg-gray-50 flex flex-col items-center py-12 px-4 sm:px-6 lg:px-8">
